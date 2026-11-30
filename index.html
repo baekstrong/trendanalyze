@@ -568,7 +568,8 @@ function reasonPayload(id, row, v, thumb, recent, recentList, comments) {
 async function callAI(task, data, key, force) {
   const cached = store.get(key, null);
   if (cached && !force) return cached;
-  const res = await fetch('/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, data, engine: $('engine').value }) });
+  const res = await fetch('/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, data, engine: $('engine').value }) })
+    .catch(() => { throw new Error('분석 서버(server.py)가 꺼져 있어요. 터미널에서 python3 server.py 를 다시 실행한 뒤 눌러 주세요'); });
   const body = await res.json().catch(() => ({ error: 'server.py로 연 화면에서만 AI를 쓸 수 있어요' }));
   if (!res.ok) throw new Error(body.error);
   const saved = { at: Date.now(), result: body.result };
