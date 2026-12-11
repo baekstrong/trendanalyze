@@ -152,6 +152,8 @@
     <input id="viewsMin" inputmode="decimal" placeholder="최소"> ~ <input id="viewsMax" inputmode="decimal" placeholder="최대">
     <span class="gap">구독자</span>
     <input id="subsMin" inputmode="decimal" placeholder="최소"> ~ <input id="subsMax" inputmode="decimal" placeholder="최대">
+    <span class="gap" data-for="video analysis collected">게시일</span>
+    <input id="since" type="month" data-for="video analysis collected" title="이 달 1일 이후에 올라온 영상만" style="width:auto"> <span data-for="video analysis collected">이후</span>
     <button type="button" id="rangeClear" class="x" title="범위 초기화">✕</button>
   </span>
   <span data-for="video analysis collected" style="display:contents">
@@ -227,6 +229,7 @@ const source = () => (view === 'collected' ? collected : view === 'analysis' ? c
 
 function setView(v) {
   view = v;
+  store.set('view', v);
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('[data-for]').forEach((el) => (el.hidden = !el.dataset.for.split(' ').includes(v)));
   sort = { k: null, dir: -1 };
@@ -236,6 +239,16 @@ let sort = { k: null, dir: -1 };
 
 $('key').value = store.get('apiKey', '');
 $('key').onchange = () => store.set('apiKey', $('key').value.trim());
+// 검색 옵션은 한 번 고르면 새로고침해도 그대로 (이 브라우저에 저장)
+const PREF_IDS = ['order', 'period', 'pages', 'chOrder', 'chPages', 'chPerf', 'anCount'];
+const savePrefs = () => store.set('prefs', Object.fromEntries(PREF_IDS.map((id) => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])));
+const prefs = store.get('prefs', {});
+for (const id of PREF_IDS) {
+  const el = $(id), v = prefs[id];
+  if (el.type === 'checkbox') { if (typeof v === 'boolean') el.checked = v; }
+  else if (v !== undefined && [...el.options].some((o) => o.value === v)) el.value = v;
+  el.addEventListener('change', savePrefs);
+}
 $('engine').value = store.get('engine', 'claude');
 $('engine').onchange = () => store.set('engine', $('engine').value);
 
@@ -357,15 +370,17 @@ async function search(e, force = false) {
 }
 
 // 조회수·구독자 범위 필터 (모든 탭 공용, 이 브라우저에 저장)
-const RANGE_IDS = ['viewsMin', 'viewsMax', 'subsMin', 'subsMax'];
+const RANGE_IDS = ['viewsMin', 'viewsMax', 'subsMin', 'subsMax', 'since'];
 function rangeOk(r) {
   const v = Object.fromEntries(RANGE_IDS.map((id) => [id, parseCount($(id).value)]));
   if (v.viewsMin !== null && v.viewsMax !== null && v.viewsMin > v.viewsMax) [v.viewsMin, v.viewsMax] = [v.viewsMax, v.viewsMin];
   if (v.subsMin !== null && v.subsMax !== null && v.subsMin > v.subsMax) [v.subsMin, v.subsMax] = [v.subsMax, v.subsMin];
+  const since = $('since').value;                 // 'YYYY-MM', 채널 찾기 탭에는 적용 안 함
+  if (since && view !== 'channels' && !((r.publishedAt || '').slice(0, 7) >= since)) return false;
   return inRange(r.views, v.viewsMin, v.viewsMax) && inRange(r.subs, v.subsMin, v.subsMax);
 }
 function onRangeInput() {
-  for (const id of RANGE_IDS) $(id).classList.toggle('bad', $(id).value.trim() !== '' && parseCount($(id).value) === null);
+  for (const id of RANGE_IDS.slice(0, 4)) $(id).classList.toggle('bad', $(id).value.trim() !== '' && parseCount($(id).value) === null);
   store.set('range', Object.fromEntries(RANGE_IDS.map((id) => [id, $(id).value])));
   if (view === 'channels') renderChannels(); else render();
 }

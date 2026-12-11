@@ -250,4 +250,4 @@ $('anDel').onclick = () => {
 renderFolders();
 renderChHistory();
 renderAnList();
-setView('video');
+setView(['video', 'channels', 'analysis', 'collected'].includes(store.get('view')) ? store.get('view') : 'video');
