@@ -70,6 +70,10 @@
   .seg button:last-child { border-radius:0 6px 6px 0; }
   .seg button.sel { background:var(--accent); border-color:var(--accent); color:#fff; position:relative; }
   .seg small { font-weight:400; opacity:.8; }
+  .range { display:inline-flex; align-items:center; gap:4px; color:var(--muted); }
+  .range input { width:72px; text-align:right; }
+  .range input.bad { border-color:#dc2626; }
+  .range .gap { margin-left:8px; }
   .tag { display:inline-block; padding:0 6px; border-radius:4px; background:var(--head); font-size:11px; }
 </style>
 </head>
@@ -142,11 +146,18 @@
   <select id="moveTo" title="선택한 영상을 옮길 폴더"></select>
   <button id="move">선택 이동</button>
 </div>
-<div class="bar" data-for="video analysis collected">
+<div class="bar" data-for="video channels analysis collected">
+  <span class="range" id="range" title="숫자 또는 1만·3.5만·10k·1억처럼 입력. 비우면 제한 없음">
+    <span data-for="video analysis collected">조회수</span><span data-for="channels">누적 조회수</span>
+    <input id="viewsMin" inputmode="decimal" placeholder="최소"> ~ <input id="viewsMax" inputmode="decimal" placeholder="최대">
+    <span class="gap">구독자</span>
+    <input id="subsMin" inputmode="decimal" placeholder="최소"> ~ <input id="subsMax" inputmode="decimal" placeholder="최대">
+    <button type="button" id="rangeClear" class="x" title="범위 초기화">✕</button>
+  </span>
+  <span data-for="video analysis collected" style="display:contents">
   <span class="seg" id="len" role="group" aria-label="영상 길이" title="영상 찾기에서는 검색할 때도 이 길이만 모아 와요">
     <button type="button" data-len="">전체</button><button type="button" data-len="short">쇼츠 <small>3분 이하</small></button><button type="button" data-len="long">롱폼</button>
   </span>
-  <input id="minViews" type="number" min="0" step="1000" placeholder="최소 조회수" style="width:110px">
   <span data-for="video analysis"><select id="collectTo" title="수집할 폴더"></select> <button id="collect">선택 수집</button></span>
   <button id="csv">CSV</button>
   <select id="aiTool" title="Claude 분석 (선택한 영상이 있으면 그 영상, 없으면 조회수 상위)">
@@ -156,6 +167,7 @@
     <option value="ideas">댓글로 아이디어</option>
     <option value="plan">내 영상 기획</option>
   </select>
+  </span>
 </div>
 <section id="chSummary" data-for="analysis"></section>
 <div class="wrap" data-for="channels">
@@ -344,13 +356,26 @@ async function search(e, force = false) {
   }
 }
 
+// 조회수·구독자 범위 필터 (모든 탭 공용, 이 브라우저에 저장)
+const RANGE_IDS = ['viewsMin', 'viewsMax', 'subsMin', 'subsMax'];
+function rangeOk(r) {
+  const v = Object.fromEntries(RANGE_IDS.map((id) => [id, parseCount($(id).value)]));
+  if (v.viewsMin !== null && v.viewsMax !== null && v.viewsMin > v.viewsMax) [v.viewsMin, v.viewsMax] = [v.viewsMax, v.viewsMin];
+  if (v.subsMin !== null && v.subsMax !== null && v.subsMin > v.subsMax) [v.subsMin, v.subsMax] = [v.subsMax, v.subsMin];
+  return inRange(r.views, v.viewsMin, v.viewsMax) && inRange(r.subs, v.subsMin, v.subsMax);
+}
+function onRangeInput() {
+  for (const id of RANGE_IDS) $(id).classList.toggle('bad', $(id).value.trim() !== '' && parseCount($(id).value) === null);
+  store.set('range', Object.fromEntries(RANGE_IDS.map((id) => [id, $(id).value])));
+  if (view === 'channels') renderChannels(); else render();
+}
+
 function visible() {
-  const minViews = +$('minViews').value || 0;
   const folder = $('folder').value;
   let list = source().filter((r) =>
     (view !== 'video' || !blocked.has(r.channelId)) &&
     (view !== 'collected' || !folder || (r.folder || '기본') === folder) &&
-    r.views >= minViews && lenOk(r));
+    rangeOk(r) && lenOk(r));
   if (sort.k) list = [...list].sort((a, b) => {
     const x = a[sort.k], y = b[sort.k];
     const nx = Number.isFinite(x) || typeof x === 'string', ny = Number.isFinite(y) || typeof y === 'string';
@@ -384,7 +409,7 @@ function render() {
         : view === 'video' ? `<button class="x" data-block="${esc(r.channelId)}" title="${esc(r.channelTitle)} 숨기기">✕</button>`
         : ''}</td>
     </tr>`).join('')
-    : `<tr><td colspan="11" class="empty">${{ collected: '수집한 영상이 없어요', analysis: '분석할 채널을 입력하세요' }[view] || '키워드를 검색해 보세요'}</td></tr>`;
+    : `<tr><td colspan="11" class="empty">${source().length ? '조건에 맞는 영상이 없어요' : { collected: '수집한 영상이 없어요', analysis: '분석할 채널을 입력하세요' }[view] || '키워드를 검색해 보세요'}</td></tr>`;
 }
 
 function setStatus(t) { $('status').textContent = t; }
@@ -401,7 +426,9 @@ $('histDel').onclick = () => {
   renderHistory();
 };
 renderHistory();
-$('minViews').oninput = render;
+const savedRange = store.get('range', {});
+for (const id of RANGE_IDS) { $(id).value = savedRange[id] || ''; $(id).oninput = onRangeInput; }
+$('rangeClear').onclick = () => { RANGE_IDS.forEach((id) => ($(id).value = '')); onRangeInput(); };
 setLen(lenMode);
 $('len').onclick = (e) => {
   const b = e.target.closest('button');
