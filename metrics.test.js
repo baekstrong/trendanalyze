@@ -1,6 +1,20 @@
 // node metrics.test.js
 const assert = require('assert');
-const { grade, durationSec, toRow, compareToRecent, median, channelRow } = require('./metrics.js');
+const { grade, durationSec, toRow, compareToRecent, median, channelRow, parseCount, inRange } = require('./metrics.js');
+
+assert.equal(parseCount('1,000'), 1000);
+assert.equal(parseCount('3.5만'), 35000);
+assert.equal(parseCount('10K'), 10000);
+assert.equal(parseCount('1억'), 1e8);
+assert.equal(parseCount(' 2 m '), 2e6);
+assert.equal(parseCount(''), null);
+assert.equal(parseCount('abc'), null);
+assert.ok(inRange(5, null, null));
+assert.ok(inRange(NaN, null, null));
+assert.ok(!inRange(NaN, 1, null));
+assert.ok(inRange(10000, 10000, 10000));
+assert.ok(!inRange(10001, null, 10000));
+assert.ok(!inRange(999, 1000, null));
 
 assert.equal(durationSec('PT4M43S'), 283);
 assert.equal(durationSec('PT1H2M'), 3720);

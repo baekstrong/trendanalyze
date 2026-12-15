@@ -105,4 +105,17 @@ function channelRow(ch, recentViews = [], now = Date.now()) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { grade, durationSec, toRow, compareToRecent, median, channelRow, GRADES };
+// 범위 필터 입력값: '1,000' '3.5만' '10k' '1억' → 숫자. 빈칸·잘못된 값은 null(제한 없음)
+const UNIT = { '': 1, 'k': 1e3, '천': 1e3, 'm': 1e6, '만': 1e4, '억': 1e8 };
+function parseCount(text) {
+  const m = String(text ?? '').replace(/[,\s]/g, '').toLowerCase().match(/^(\d+(?:\.\d+)?)(k|m|천|만|억)?$/);
+  return m ? Math.round(+m[1] * UNIT[m[2] || '']) : null;
+}
+// min·max가 null이면 그쪽은 제한 없음. 값을 모르는(숨김) 경우는 범위가 걸려 있으면 뺀다
+function inRange(n, min, max) {
+  if (min === null && max === null) return true;
+  if (!Number.isFinite(n)) return false;
+  return (min === null || n >= min) && (max === null || n <= max);
+}
+
+if (typeof module !== 'undefined') module.exports = { grade, durationSec, toRow, compareToRecent, median, channelRow, GRADES, parseCount, inRange };

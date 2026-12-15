@@ -104,7 +104,7 @@ async function searchChannels(e, force = false) {
 }
 
 function renderChannels() {
-  let list = channels.filter((c) => !blocked.has(c.id));
+  let list = channels.filter((c) => !blocked.has(c.id) && rangeOk(c));
   if (sort.k) list = [...list].sort((a, b) => {
     const x = a[sort.k], y = b[sort.k];
     const nx = Number.isFinite(x) || typeof x === 'string', ny = Number.isFinite(y) || typeof y === 'string';
@@ -125,7 +125,7 @@ function renderChannels() {
       <td class="num">${fmt(c.videoCount)}</td>
       <td><button class="x" data-block="${esc(c.id)}" title="${esc(c.title)} 숨기기">✕</button></td>
     </tr>`).join('')
-    : '<tr><td colspan="10" class="empty">채널 키워드를 검색해 보세요</td></tr>';
+    : `<tr><td colspan="10" class="empty">${channels.length ? '범위에 맞는 채널이 없어요' : '채널 키워드를 검색해 보세요'}</td></tr>`;
 }
 
 $('chForm').onsubmit = searchChannels;
@@ -250,4 +250,4 @@ $('anDel').onclick = () => {
 renderFolders();
 renderChHistory();
 renderAnList();
-setView('video');
+setView(['video', 'channels', 'analysis', 'collected'].includes(store.get('view')) ? store.get('view') : 'video');

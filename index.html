@@ -70,6 +70,10 @@
   .seg button:last-child { border-radius:0 6px 6px 0; }
   .seg button.sel { background:var(--accent); border-color:var(--accent); color:#fff; position:relative; }
   .seg small { font-weight:400; opacity:.8; }
+  .range { display:inline-flex; align-items:center; gap:4px; color:var(--muted); }
+  .range input { width:72px; text-align:right; }
+  .range input.bad { border-color:#dc2626; }
+  .range .gap { margin-left:8px; }
   .tag { display:inline-block; padding:0 6px; border-radius:4px; background:var(--head); font-size:11px; }
 </style>
 </head>
@@ -101,11 +105,19 @@
     <select id="pages" title="가져올 양 (페이지당 50개, 검색 100유닛)">
       <option value="1">50개</option><option value="2" selected>100개</option><option value="4">200개</option><option value="10">500개</option>
     </select>
+    <select id="region" title="검색 지역·언어. 자동: 한글 키워드는 한국, 그 외는 영어권(미국)">
+      <option value="auto">지역: 자동</option><option value="KR">지역: 한국</option><option value="US">지역: 영어권(미국)</option><option value="">지역: 제한 없음</option>
+    </select>
     <button class="primary">검색</button>
     <button type="button" id="refresh" title="저장된 결과 무시하고 다시 검색 (API 사용)">↻ 새로 검색</button>
   </form>
   <select id="hist" title="저장된 검색 결과 (API 사용 안 함)" style="max-width:240px"></select>
   <button id="histDel" title="선택한 내역 삭제">내역 삭제</button>
+  <details id="batchBox" style="display:contents">
+    <summary style="cursor:pointer">묶음 검색</summary>
+    <textarea id="batchQ" rows="2" placeholder="키워드를 쉼표나 줄바꿈으로 구분 (위의 정렬·기간·양·지역·길이 그대로 적용)" style="width:420px;vertical-align:middle"></textarea>
+    <button type="button" id="batchRun" title="키워드마다 검색해 한 표로 합침. 저장된 결과가 있으면 API를 쓰지 않음">묶음 실행</button>
+  </details>
 </div>
 <div class="bar" data-for="channels">
   <form id="chForm" style="display:contents">
@@ -142,11 +154,24 @@
   <select id="moveTo" title="선택한 영상을 옮길 폴더"></select>
   <button id="move">선택 이동</button>
 </div>
-<div class="bar" data-for="video analysis collected">
+<div class="bar" data-for="video channels analysis collected">
+  <span class="range" id="range" title="숫자 또는 1만·3.5만·10k·1억처럼 입력. 비우면 제한 없음">
+    <span data-for="video analysis collected">조회수</span><span data-for="channels">누적 조회수</span>
+    <input id="viewsMin" inputmode="decimal" placeholder="최소"> ~ <input id="viewsMax" inputmode="decimal" placeholder="최대">
+    <span class="gap">구독자</span>
+    <input id="subsMin" inputmode="decimal" placeholder="최소"> ~ <input id="subsMax" inputmode="decimal" placeholder="최대">
+    <span class="gap" data-for="video analysis collected">게시일</span>
+    <input id="since" type="month" data-for="video analysis collected" title="이 달 1일 이후에 올라온 영상만" style="width:auto"> <span data-for="video analysis collected">이후</span>
+    <button type="button" id="rangeClear" class="x" title="범위 초기화">✕</button>
+  </span>
+  <span data-for="video analysis collected" title="제목·태그·채널명에 이 단어가 있으면 숨김 (쉼표로 구분). 힘 자랑·기록 영상 거르기용">
+    제외 <input id="exclude" placeholder="제외할 단어" style="width:220px">
+    <button type="button" id="excludeDefault" title="힘 자랑·기록·챌린지 영상 거르는 기본 단어 넣기">기본값</button>
+  </span>
+  <span data-for="video analysis collected" style="display:contents">
   <span class="seg" id="len" role="group" aria-label="영상 길이" title="영상 찾기에서는 검색할 때도 이 길이만 모아 와요">
     <button type="button" data-len="">전체</button><button type="button" data-len="short">쇼츠 <small>3분 이하</small></button><button type="button" data-len="long">롱폼</button>
   </span>
-  <input id="minViews" type="number" min="0" step="1000" placeholder="최소 조회수" style="width:110px">
   <span data-for="video analysis"><select id="collectTo" title="수집할 폴더"></select> <button id="collect">선택 수집</button></span>
   <button id="csv">CSV</button>
   <select id="aiTool" title="Claude 분석 (선택한 영상이 있으면 그 영상, 없으면 조회수 상위)">
@@ -156,6 +181,7 @@
     <option value="ideas">댓글로 아이디어</option>
     <option value="plan">내 영상 기획</option>
   </select>
+  </span>
 </div>
 <section id="chSummary" data-for="analysis"></section>
 <div class="wrap" data-for="channels">
@@ -182,6 +208,7 @@
       <th data-k="">CC</th>
       <th data-k="durationSec">썸네일</th>
       <th data-k="" style="text-align:left">제목</th>
+      <th data-k="kw">키워드</th>
       <th data-k="views">조회수</th>
       <th data-k="subs">구독자</th>
       <th data-k="contributionRate" title="영상 조회수 ÷ 채널 평균 조회수">기여도</th>
@@ -215,6 +242,7 @@ const source = () => (view === 'collected' ? collected : view === 'analysis' ? c
 
 function setView(v) {
   view = v;
+  store.set('view', v);
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('[data-for]').forEach((el) => (el.hidden = !el.dataset.for.split(' ').includes(v)));
   sort = { k: null, dir: -1 };
@@ -224,6 +252,16 @@ let sort = { k: null, dir: -1 };
 
 $('key').value = store.get('apiKey', '');
 $('key').onchange = () => store.set('apiKey', $('key').value.trim());
+// 검색 옵션은 한 번 고르면 새로고침해도 그대로 (이 브라우저에 저장)
+const PREF_IDS = ['order', 'period', 'pages', 'region', 'chOrder', 'chPages', 'chPerf', 'anCount'];
+const savePrefs = () => store.set('prefs', Object.fromEntries(PREF_IDS.map((id) => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])));
+const prefs = store.get('prefs', {});
+for (const id of PREF_IDS) {
+  const el = $(id), v = prefs[id];
+  if (el.type === 'checkbox') { if (typeof v === 'boolean') el.checked = v; }
+  else if (v !== undefined && [...el.options].some((o) => o.value === v)) el.value = v;
+  el.addEventListener('change', savePrefs);
+}
 $('engine').value = store.get('engine', 'claude');
 $('engine').onchange = () => store.set('engine', $('engine').value);
 
@@ -262,12 +300,15 @@ function setLen(v) {
   });
 }
 
-const searchOpts = () => ({ q: $('q').value.trim(), order: $('order').value, period: $('period').value, pages: $('pages').value, len: lenMode });
-const optsKey = (o) => [o.q.toLowerCase(), o.order, o.period, o.pages, o.len || ''].join('|');
+const searchOpts = (q = $('q').value.trim()) => ({ q, order: $('order').value, period: $('period').value, pages: $('pages').value, len: lenMode, region: $('region').value });
+// 예전 내역(region 없음)은 한국 고정이었으므로 KR로 본다
+const regionOf = (o) => { const r = o.region ?? 'KR'; return r === 'auto' ? (/[가-힣]/.test(o.q) ? 'KR' : 'US') : r; };
+const REGION_LANG = { KR: 'ko', US: 'en' };
+const optsKey = (o) => [o.q.toLowerCase(), o.order, o.period, o.pages, o.len || '', regionOf(o)].join('|');
 const optLabel = (id) => $(id).querySelector(`option[value="${$(id).value}"]`)?.textContent || '';
 
 function saveHistory(opts, list) {
-  const label = [opts.q, LEN_LABEL[opts.len || ''], optLabel('order'), optLabel('period'), optLabel('pages')].filter(Boolean).join(' · ');
+  const label = [opts.q, LEN_LABEL[opts.len || ''], optLabel('order'), optLabel('period'), optLabel('pages'), opts.batch ? '' : regionOf(opts) || '전세계'].filter(Boolean).join(' · ');
   searches = [{ key: optsKey(opts), label, opts, at: Date.now(), rows: list },
              ...searches.filter((h) => h.key !== optsKey(opts))].slice(0, HISTORY_MAX);
   // localStorage 5MB를 넘으면 오래된 내역부터 버린다
@@ -285,14 +326,51 @@ function renderHistory() {
 }
 
 function loadHistory(h) {
-  const { len = '', ...fields } = h.opts;
-  Object.entries(fields).forEach(([k, v]) => ($(k).value = v));
+  const { len = '', batch, ...fields } = h.opts;
+  Object.entries(fields).forEach(([k, v]) => { if ($(k)) $(k).value = v; });
+  if (batch) $('batchQ').value = batch.join(', ');
   setLen(len);
   if (view !== 'video') setView('video');
   rows = h.rows;
   sort = { k: null, dir: -1 };
   render();
   setStatus(`저장된 결과 ${rows.length}개 · ${new Date(h.at).toLocaleString('ko-KR')} 검색 · 0유닛`);
+}
+
+// 키워드 하나를 API로 검색해 표 행으로 (onProgress로 진행 표시)
+async function fetchKeyword(opts, onProgress = () => {}) {
+  const base = { part: 'id', type: 'video', maxResults: 50, q: opts.q, order: opts.order };
+  const region = regionOf(opts);
+  if (region) Object.assign(base, { regionCode: region, relevanceLanguage: REGION_LANG[region] });
+  if (opts.period) base.publishedAfter = new Date(Date.now() - opts.period * 864e5).toISOString();
+  // 쇼츠는 API의 '4분 미만'으로 먼저 좁히고, 정확한 3분 기준은 받아온 길이로 거른다
+  if (opts.len === 'short') base.videoDuration = 'short';
+  // 길이를 고르면 걸러서 줄어든 만큼 더 가져온다 (검색 페이지는 최대 2배까지만)
+  // 묶음 검색(single)은 유닛을 아끼려고 더 가져오지 않는다
+  const want = +opts.pages * 50, maxPages = opts.len && !opts.single ? +opts.pages * 2 : +opts.pages;
+  const seen = new Set(), videos = [];
+  let pageToken, units = 0;
+  for (let i = 0; i < maxPages && videos.length < want; i++) {
+    if (i) onProgress(`${LEN_LABEL[opts.len]} ${videos.length}/${want}개`);
+    const r = await yt('search', pageToken ? { ...base, pageToken } : base);
+    units += 100;
+    const ids = r.items.map((it) => it.id.videoId).filter((id) => id && !seen.has(id));
+    ids.forEach((id) => seen.add(id));
+    for (const c of chunk(ids, 50)) {
+      const items = (await yt('videos', { part: 'snippet,statistics,contentDetails', id: c.join(',') })).items;
+      units++;
+      videos.push(...items.filter((v) => lenOk({ durationSec: durationSec(v.contentDetails.duration) }, opts.len)));
+    }
+    if (!(pageToken = r.nextPageToken)) break;
+  }
+  videos.splice(want);
+  const chIds = [...new Set(videos.map((v) => v.snippet.channelId))];
+  const channels = {};
+  for (const c of chunk(chIds, 50)) {
+    for (const ch of (await yt('channels', { part: 'statistics', id: c.join(',') })).items) channels[ch.id] = ch;
+    units++;
+  }
+  return { rows: videos.map((v) => ({ ...toRow(v, channels[v.snippet.channelId]), kw: opts.q })), units };
 }
 
 async function search(e, force = false) {
@@ -305,52 +383,87 @@ async function search(e, force = false) {
   if (view !== 'video') setView('video');
   setStatus('검색 중…');
   try {
-    const base = { part: 'id', type: 'video', maxResults: 50, q: $('q').value, order: $('order').value,
-                   regionCode: 'KR', relevanceLanguage: 'ko' };
-    if ($('period').value) base.publishedAfter = new Date(Date.now() - $('period').value * 864e5).toISOString();
-    // 쇼츠는 API의 '4분 미만'으로 먼저 좁히고, 정확한 3분 기준은 받아온 길이로 거른다
-    if (opts.len === 'short') base.videoDuration = 'short';
-    // 길이를 고르면 걸러서 줄어든 만큼 더 가져온다 (검색 페이지는 최대 2배까지만)
-    const want = +opts.pages * 50, maxPages = opts.len ? +opts.pages * 2 : +opts.pages;
-    const seen = new Set(), videos = [];
-    let pageToken, units = 0;
-    for (let i = 0; i < maxPages && videos.length < want; i++) {
-      if (i) setStatus(`검색 중… ${LEN_LABEL[opts.len]} ${videos.length}/${want}개`);
-      const r = await yt('search', pageToken ? { ...base, pageToken } : base);
-      units += 100;
-      const ids = r.items.map((it) => it.id.videoId).filter((id) => id && !seen.has(id));
-      ids.forEach((id) => seen.add(id));
-      for (const c of chunk(ids, 50)) {
-        const items = (await yt('videos', { part: 'snippet,statistics,contentDetails', id: c.join(',') })).items;
-        units++;
-        videos.push(...items.filter((v) => lenOk({ durationSec: durationSec(v.contentDetails.duration) }, opts.len)));
-      }
-      if (!(pageToken = r.nextPageToken)) break;
-    }
-    videos.splice(want);
-    const chIds = [...new Set(videos.map((v) => v.snippet.channelId))];
-    const channels = {};
-    for (const c of chunk(chIds, 50)) {
-      for (const ch of (await yt('channels', { part: 'statistics', id: c.join(',') })).items) channels[ch.id] = ch;
-      units++;
-    }
-    rows = videos.map((v) => toRow(v, channels[v.snippet.channelId]));
+    const r = await fetchKeyword(opts, (t) => setStatus('검색 중… ' + t));
+    rows = r.rows;
     saveHistory(opts, rows);
     sort = { k: null, dir: -1 };
     render();
-    setStatus(`${rows.length}개 · 이번 검색 ${units}유닛 · 오늘 약 ${addQuota(units).toLocaleString()}/10,000`);
+    setStatus(`${rows.length}개 · 이번 검색 ${r.units}유닛 · 오늘 약 ${addQuota(r.units).toLocaleString()}/10,000`);
   } catch (err) {
     setStatus('오류: ' + err.message);
   }
 }
 
+// 묶음 검색: 키워드마다 검색(저장된 결과는 재사용)해 한 표로 합친다. 중복 영상은 처음 나온 키워드로
+async function batchSearch(force = false) {
+  const kws = [...new Set($('batchQ').value.split(/[,\n]/).map((k) => k.trim()).filter(Boolean))];
+  if (!kws.length) return setStatus('묶음 검색할 키워드를 넣어주세요');
+  if (!$('key').value.trim()) return setStatus('API 키를 먼저 넣어주세요');
+  store.set('apiKey', $('key').value.trim());
+  store.set('batchQ', $('batchQ').value);
+  if (view !== 'video') setView('video');
+  const merged = new Map();
+  let units = 0, reused = 0;
+  try {
+    for (const [i, q] of kws.entries()) {
+      const opts = searchOpts(q);
+      const saved = !force && searches.find((h) => h.key === optsKey(opts));
+      let list;
+      if (saved) { list = saved.rows.map((r) => ({ ...r, kw: r.kw || q })); reused++; }
+      else {
+        setStatus(`묶음 검색 ${i + 1}/${kws.length} · ${q}`);
+        const r = await fetchKeyword({ ...opts, single: true }, (t) => setStatus(`묶음 검색 ${i + 1}/${kws.length} · ${q} · ${t}`));
+        list = r.rows; units += r.units;
+        saveHistory(opts, list);
+      }
+      for (const r of list) if (!merged.has(r.id)) merged.set(r.id, r);
+    }
+  } catch (err) {
+    setStatus(`오류(${merged.size}개까지 모음): ` + err.message);
+    if (!merged.size) return;
+  }
+  rows = [...merged.values()];
+  const head = kws.length > 3 ? `${kws.slice(0, 3).join(', ')} 외 ${kws.length - 3}개` : kws.join(', ');
+  saveHistory({ ...searchOpts('묶음: ' + head), batch: kws }, rows);
+  sort = { k: 'performanceRate', dir: -1 };
+  render();
+  if (!$('status').textContent.startsWith('오류'))
+    setStatus(`묶음 ${kws.length}개 키워드 · ${rows.length}개 영상 · 저장분 ${reused}개 재사용 · 이번 ${units}유닛 · 오늘 약 ${addQuota(units).toLocaleString()}/10,000`);
+}
+
+// 제외 단어: 영문은 앞뒤가 알파벳이 아닐 때만 (pr ≠ press, kg은 100kg에도 걸림), 한글은 포함이면
+const EXCLUDE_DEFAULT = 'kg, lb, lbs, 1rm, pr, world record, record, strongman, strongest, challenge, 신기록, 개인기록, 최고기록, 기록 도전, 챌린지, 괴력, 힘자랑, 스트롱맨, 중량 도전, 몇 개, 몇개';
+let excludeRes = [];
+function compileExclude() {
+  excludeRes = $('exclude').value.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean).map((w) => {
+    const q = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return /^[a-z0-9 ]+$/.test(w) ? new RegExp(`(?<![a-z])${q}(?![a-z])`, 'i') : new RegExp(q, 'i');
+  });
+}
+const excludeOk = (r) => !excludeRes.length || !excludeRes.some((re) => re.test([r.title, r.channelTitle, ...(r.tags || [])].join(' ')));
+
+// 조회수·구독자 범위 필터 (모든 탭 공용, 이 브라우저에 저장)
+const RANGE_IDS = ['viewsMin', 'viewsMax', 'subsMin', 'subsMax', 'since'];
+function rangeOk(r) {
+  const v = Object.fromEntries(RANGE_IDS.map((id) => [id, parseCount($(id).value)]));
+  if (v.viewsMin !== null && v.viewsMax !== null && v.viewsMin > v.viewsMax) [v.viewsMin, v.viewsMax] = [v.viewsMax, v.viewsMin];
+  if (v.subsMin !== null && v.subsMax !== null && v.subsMin > v.subsMax) [v.subsMin, v.subsMax] = [v.subsMax, v.subsMin];
+  const since = $('since').value;                 // 'YYYY-MM', 채널 찾기 탭에는 적용 안 함
+  if (since && view !== 'channels' && !((r.publishedAt || '').slice(0, 7) >= since)) return false;
+  return inRange(r.views, v.viewsMin, v.viewsMax) && inRange(r.subs, v.subsMin, v.subsMax);
+}
+function onRangeInput() {
+  for (const id of RANGE_IDS.slice(0, 4)) $(id).classList.toggle('bad', $(id).value.trim() !== '' && parseCount($(id).value) === null);
+  store.set('range', Object.fromEntries(RANGE_IDS.map((id) => [id, $(id).value])));
+  if (view === 'channels') renderChannels(); else render();
+}
+
 function visible() {
-  const minViews = +$('minViews').value || 0;
   const folder = $('folder').value;
   let list = source().filter((r) =>
     (view !== 'video' || !blocked.has(r.channelId)) &&
     (view !== 'collected' || !folder || (r.folder || '기본') === folder) &&
-    r.views >= minViews && lenOk(r));
+    rangeOk(r) && lenOk(r) && excludeOk(r));
   if (sort.k) list = [...list].sort((a, b) => {
     const x = a[sort.k], y = b[sort.k];
     const nx = Number.isFinite(x) || typeof x === 'string', ny = Number.isFinite(y) || typeof y === 'string';
@@ -373,6 +486,7 @@ function render() {
       <td>${r.caption ? 'CC' : ''}</td>
       <td><a class="thumb" href="#" data-open="${esc(r.id)}"><img src="${esc(r.thumb || '')}" alt="" loading="lazy"><span>${fmtDur(r.durationSec)}</span></a></td>
       <td class="title"><a href="#" data-open="${esc(r.id)}">${esc(r.title)}</a><div class="ch">${esc(r.channelTitle)}</div></td>
+      <td class="muted">${esc(r.kw || '')}</td>
       <td class="num">${fmt(r.views)}</td>
       <td class="num">${fmt(r.subs)}</td>
       <td class="${r.contribution}" title="${Number.isFinite(r.contributionRate) ? r.contributionRate.toFixed(2) + '배' : ''}">${r.contribution}</td>
@@ -384,7 +498,7 @@ function render() {
         : view === 'video' ? `<button class="x" data-block="${esc(r.channelId)}" title="${esc(r.channelTitle)} 숨기기">✕</button>`
         : ''}</td>
     </tr>`).join('')
-    : `<tr><td colspan="11" class="empty">${{ collected: '수집한 영상이 없어요', analysis: '분석할 채널을 입력하세요' }[view] || '키워드를 검색해 보세요'}</td></tr>`;
+    : `<tr><td colspan="12" class="empty">${source().length ? '조건에 맞는 영상이 없어요' : { collected: '수집한 영상이 없어요', analysis: '분석할 채널을 입력하세요' }[view] || '키워드를 검색해 보세요'}</td></tr>`;
 }
 
 function setStatus(t) { $('status').textContent = t; }
@@ -392,6 +506,16 @@ const checkedIds = () => [...document.querySelectorAll('#rows input:checked')].m
 
 $('f').onsubmit = search;
 $('refresh').onclick = () => $('f').reportValidity() && search(null, true);
+$('batchRun').onclick = () => batchSearch();
+$('batchQ').value = store.get('batchQ', '');
+$('exclude').value = store.get('exclude', '');
+compileExclude();
+$('exclude').oninput = () => { store.set('exclude', $('exclude').value); compileExclude(); render(); };
+$('excludeDefault').onclick = () => {
+  const cur = $('exclude').value.trim();
+  $('exclude').value = cur ? `${cur}, ${EXCLUDE_DEFAULT}` : EXCLUDE_DEFAULT;
+  $('exclude').oninput();
+};
 $('hist').onchange = () => searches[$('hist').value] && loadHistory(searches[$('hist').value]);
 $('histDel').onclick = () => {
   const i = $('hist').value;
@@ -401,7 +525,9 @@ $('histDel').onclick = () => {
   renderHistory();
 };
 renderHistory();
-$('minViews').oninput = render;
+const savedRange = store.get('range', {});
+for (const id of RANGE_IDS) { $(id).value = savedRange[id] || ''; $(id).oninput = onRangeInput; }
+$('rangeClear').onclick = () => { RANGE_IDS.forEach((id) => ($(id).value = '')); onRangeInput(); };
 setLen(lenMode);
 $('len').onclick = (e) => {
   const b = e.target.closest('button');
@@ -489,7 +615,7 @@ document.querySelector('.tabs').onclick = (e) => {
 };
 
 $('csv').onclick = () => {
-  const cols = ['id', 'title', 'channelTitle', 'views', 'subs', 'contribution', 'contributionRate',
+  const cols = ['id', 'kw', 'title', 'channelTitle', 'views', 'subs', 'contribution', 'contributionRate',
                 'performance', 'performanceRate', 'chVideos', 'durationSec', 'publishedAt', 'likes', 'comments'];
   // 제목이 =, +, -, @로 시작하면 엑셀이 수식으로 실행하므로 앞에 ' 를 붙여 글자로 만든다
   const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
@@ -568,7 +694,8 @@ function reasonPayload(id, row, v, thumb, recent, recentList, comments) {
 async function callAI(task, data, key, force) {
   const cached = store.get(key, null);
   if (cached && !force) return cached;
-  const res = await fetch('/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, data, engine: $('engine').value }) });
+  const res = await fetch('/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, data, engine: $('engine').value }) })
+    .catch(() => { throw new Error('분석 서버(server.py)가 꺼져 있어요. 터미널에서 python3 server.py 를 다시 실행한 뒤 눌러 주세요'); });
   const body = await res.json().catch(() => ({ error: 'server.py로 연 화면에서만 AI를 쓸 수 있어요' }));
   if (!res.ok) throw new Error(body.error);
   const saved = { at: Date.now(), result: body.result };
